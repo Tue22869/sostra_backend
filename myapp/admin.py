@@ -446,6 +446,16 @@ class CustomUserAdmin(SimpleHistoryAdmin, UserAdmin):
     def has_delete_permission(self, request, obj=None):
         return request.user.is_superuser or is_user_manager(request.user)
 
+    def get_deleted_objects(self, objs, request):
+        # Django проверяет право delete на каждую каскадно удаляемую модель
+        # (Visit, Round, Duty, PasswordResetToken, Notification и т.д.).
+        # Если пользователю разрешено удалять пользователей, разрешаем
+        # и удаление связанных с ними записей.
+        deleted_objects, model_count, perms_needed, protected = super().get_deleted_objects(objs, request)
+        if self.has_delete_permission(request):
+            perms_needed = set()
+        return deleted_objects, model_count, perms_needed, protected
+
     def change_view(self, request, object_id, form_url='', extra_context=None):
         user = get_object_or_404(get_user_model(), pk=object_id)
         change_password_url = reverse('admin:auth_user_password_change', args=[user.id])
