@@ -12,6 +12,7 @@ import structlog
 from dispatch.models import DutyPoint, DutyRole, Duty, IncidentMessage, TextMessage, VideoMessage, PhotoMessage, \
     AudioMessage, Incident, ExploitationRole, IncidentStatusEnum
 from dispatch.services.incident_statistics import get_incident_statistics
+from dispatch.services.duty_report import export_duty_report
 from dispatch.services.duties import (
     get_duties_by_date,
     get_duties_assigned,
@@ -364,6 +365,18 @@ class DutyRoleAdmin(CustomAdmin):
 
     next_duty_stats.short_description = 'Кол-во распланированных дней'
 
+class DutyReportForm(forms.Form):
+    start_date = forms.DateField(label='Начало периода', widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
+    end_date = forms.DateField(label='Конец периода', widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date'}))
+
+    def clean(self):
+        data = super().clean()
+        start, end = data.get('start_date'), data.get('end_date')
+        if start and end and start > end:
+            self.add_error('end_date', 'Дата окончания не может быть раньше даты начала.')
+        return data
+
+
 class DutyAdmin(CustomAdmin):
     form = DutyAdminForm
     autocomplete_fields = (
@@ -371,6 +384,27 @@ class DutyAdmin(CustomAdmin):
         'notification_duty_reminder',
         'notification_need_to_open',
     )
+
+    def get_urls(self):
+        return [
+            path('report/', self.admin_site.admin_view(self.duty_report), name='dispatch_duty_report'),
+        ] + super().get_urls()
+
+    def duty_report(self, request):
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        if request.method == 'POST':
+            form = DutyReportForm(request.POST)
+            if form.is_valid():
+                return export_duty_report(**form.cleaned_data)
+        else:
+            last_day = today().replace(day=1) - timedelta(days=1)
+            form = DutyReportForm(initial={'start_date': last_day.replace(day=1), 'end_date': last_day})
+        return render(request, 'admin/dispatch/duty_report.html', {
+            **self.admin_site.each_context(request),
+            'title': 'Табель дежурств',
+            'form': form,
+        })
 
     def get_exclude(self, request, obj=None):
         if request.user.is_superuser:

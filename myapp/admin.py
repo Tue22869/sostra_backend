@@ -17,6 +17,7 @@ from django.utils.html import format_html
 from simple_history.admin import SimpleHistoryAdmin
 
 from dispatch.admin import register_dispatch_admin
+from dispatch.models import Duty
 from food.admin import register_food_admin
 from users.admin import register_user_admin
 from food.models import Feedback
@@ -33,6 +34,7 @@ from myproject.settings import AUTH_USER_MODEL
 class ServicesEnum(enum.StrEnum):
     QR_GUARD = 'myapp'
     CANTEEN = 'food'
+    DISPATCH = 'dispatch'
 
 
 class GuardsStatsForm(forms.Form):
@@ -137,6 +139,12 @@ class MyAdminSite(AdminSite):
             return redirect(reverse('admin:manage_group_users', kwargs={'group_name': group_name}))
 
     def get_buttons(self, request, app_name):
+        if app_name == ServicesEnum.DISPATCH and self.get_model_admin(Duty).has_view_permission(request):
+            return [{
+                'label': 'Табель дежурств',
+                'url': self.get_admin_url('dispatch_duty_report'),
+            }]
+
         if app_name == ServicesEnum.QR_GUARD.value:
             result = [
                 {
