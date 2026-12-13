@@ -172,7 +172,8 @@ CORS_ORIGIN_ALLOW_ALL = DEBUG
 CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_METHODS = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
-CORS_ALLOW_HEADERS = ["*"]
+# The PWA sends JSON on login and a Bearer token when loading the profile.
+CORS_ALLOW_HEADERS = ["*", "content-type", "authorization"]
 
 USE_I18N = True
 
