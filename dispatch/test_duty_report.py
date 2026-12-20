@@ -66,7 +66,7 @@ class DutyReportTests(TestCase):
         response = self.client.post(self.url, {"start_date": "2024-02-01", "end_date": "2024-02-29"})
         self.assertEqual(response.status_code, 403)
 
-    def test_export_counts_distinct_local_days_per_employee_and_system(self):
+    def test_export_counts_each_role_per_local_day_and_system(self):
         primary = DutyRole.objects.create(name="Основная")
         backup = DutyRole.objects.create(name="Резервная")
         standalone = DutyRole.objects.create(name="Без системы")
@@ -91,14 +91,45 @@ class DutyReportTests(TestCase):
         period_text = " ".join(str(cell) for cell in period if cell is not None)
         self.assertRegex(period_text, r"01\.02\.2024|2024-02-01")
         self.assertRegex(period_text, r"29\.02\.2024|2024-02-29")
-        self.assertEqual(headers, ("ФИО сотрудника", "Система дежурств", "Количество дежурств (дней)"))
+        self.assertEqual(headers, (
+            "ФИО сотрудника", "Система дежурств", "Количество дежурств", "Даты дежурств вне графика",
+        ))
         self.assertCountEqual(rows, [
-            ("Иванов Иван Петрович (ivan)", "Связь", 4),
-            ("Иванов Иван Петрович (ivan2)", "Связь", 1),
-            ("Иванов Иван Петрович (ivan)", "Охрана", 3),
-            ("another", "Связь", 1),
-            ("another", "Система не назначена", 2),
+            ("Иванов Иван Петрович (ivan)", "Связь", 5, None),
+            ("Иванов Иван Петрович (ivan2)", "Связь", 1, None),
+            ("Иванов Иван Петрович (ivan)", "Охрана", 3, None),
+            ("another", "Связь", 1, None),
+            ("another", "Система не назначена", 2, "20.02.2024, 25.02.2024"),
         ])
+
+    def test_two_roles_on_last_night_count_twice_even_if_one_role_is_repeated(self):
+        primary = DutyRole.objects.create(name="Основная")
+        backup = DutyRole.objects.create(name="Резервная")
+        DutyPoint.objects.create(name="Связь", level_1_role=primary, level_2_role=backup)
+        self.add_duty(self.viewer, primary, "2026-11-01T17:30", "2026-11-02T08:30")
+        self.add_duty(self.viewer, primary, "2026-11-29T17:30", "2026-12-01T08:30")
+        self.add_duty(self.viewer, primary, "2026-11-30T17:30", "2026-12-01T08:30")
+        self.add_duty(self.viewer, backup, "2026-11-30T17:30", "2026-12-01T08:30")
+
+        self.assertEqual(self.export("2026-11-30", "2026-11-30")[2:], [("viewer", "Связь", 2, None)])
+        self.assertEqual(self.export("2026-11-12", "2026-11-30")[2:], [("viewer", "Связь", 3, None)])
+        self.assertEqual(self.export("2026-12-01", "2026-12-01")[2:], [])
+
+    def test_dates_outside_schedule_are_clipped_to_selected_period(self):
+        self.add_duty(self.viewer, None, "2026-11-10T17:30", "2026-11-15T08:30")
+        self.assertEqual(self.export("2026-11-12", "2026-11-13")[2:], [
+            ("viewer", "Система не назначена", 2, "12.11.2026–13.11.2026"),
+        ])
+
+    def test_period_includes_morning_cover_until_0830_and_starts_at_1730(self):
+        daytime = User.objects.create_user(username="daytime")
+        self.add_duty(daytime, None, "2026-11-30T09:00", "2026-11-30T17:30")
+        self.add_duty(self.viewer, None, "2026-12-01T06:00", "2026-12-01T08:30")
+        self.add_duty(daytime, None, "2026-12-01T08:30", "2026-12-01T17:30")
+        self.assertEqual(self.export("2026-11-30", "2026-11-30")[2:], [
+            ("viewer", "Система не назначена", 1, "30.11.2026"),
+        ])
+        self.assertEqual(self.export("2026-12-01", "2026-12-01")[2:], [])
 
     def test_single_day_without_duties_produces_a_readable_empty_report(self):
         period, headers, *rows = self.export("2024-02-29", "2024-02-29")
